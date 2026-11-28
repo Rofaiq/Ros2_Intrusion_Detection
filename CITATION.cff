@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "ROS 2 Robot Intrusion Detection"
+authors:
+  - family-names: "Mansoor"
+    given-names: "Faiq"
+repository-code: "https://github.com/Rofaiq/Ros2_Intrusion_Detection"
+license: Apache-2.0
+date-released: 2026-11-07
+keywords:
+  - ros2
+  - robotics
+  - intrusion-detection
+  - cyber-physical-systems
+  - anomaly-detection

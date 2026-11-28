@@ -229,6 +229,10 @@ the roadmap below.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for details.
 
-## License
+## License and citation
 
-Apache-2.0
+Copyright 2026 Faiq Mansoor. Released under the [Apache License 2.0](LICENSE):
+you may use, modify and redistribute this code, provided you keep the
+copyright and [NOTICE](NOTICE) and state any changes you made. If you use it
+in research, please cite it ([CITATION.cff](CITATION.cff); GitHub's "Cite
+this repository" button gives the citation).
