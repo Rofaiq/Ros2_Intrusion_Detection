@@ -132,3 +132,28 @@ def summarize(results, baseline_s, false_alarms, real_time_factor=None):
     if real_time_factor is not None:
         lines[-1] += f' The simulation ran at {real_time_factor:.2f}x real time.'
     return '\n'.join(lines)
+
+
+def summarize_nav(rows, baseline):
+    """Markdown table: how much each attack disturbed navigation.
+
+    ``rows`` hold, per trial, the ground-truth distance driven while the
+    attack ran, the closest approach to an obstacle (gap between the robot's
+    edge and the nearest occupied map cell), whether that counts as a
+    collision, and how many Nav2 goals failed.
+    """
+    lines = ['| Attack | Collisions | Closest approach (worst) | '
+             'Distance driven during attack (median) | Failed goals |',
+             '|---|---|---|---|---|']
+    for attack in sorted({r['attack'] for r in rows}):
+        rs = [r for r in rows if r['attack'] == attack]
+        lines.append(
+            f"| `{attack}` | {sum(r['collided'] for r in rs)}/{len(rs)} "
+            f"| {min(r['min_clearance'] for r in rs):.2f} m "
+            f"| {statistics.median(r['distance'] for r in rs):.2f} m "
+            f"| {sum(r['failed_goals'] for r in rs)} |")
+    lines += ['',
+              f"Attack-free patrol: {baseline['reached']} goal(s) reached, "
+              f"{baseline['failed']} failed, {baseline['distance']:.1f} m driven, closest "
+              f"approach {baseline['min_clearance']:.2f} m."]
+    return '\n'.join(lines)

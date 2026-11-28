@@ -33,10 +33,12 @@ from rclpy.node import Node
 from nav_msgs.msg import Odometry
 from std_msgs.msg import String
 from std_srvs.srv import Trigger
+from tf2_msgs.msg import TFMessage
 
 from robot_ids.attack_injector_node import ATTACKS
 from robot_ids.experiment import label_windows, score_trial, summarize, trial_over
 from robot_ids.features import FEATURES
+from robot_ids.navmetrics import MapGrid, NavTracker
 
 
 class ExperimentNode(Node):
@@ -54,6 +56,12 @@ class ExperimentNode(Node):
         self.declare_parameter('trial_timeout_s', 300.0)
         self.declare_parameter('output_dir', '~/ids_results')
         self.declare_parameter('record_features', False)
+        # Navigation metrics (Nav2 runs): ground truth from the wheel odometry
+        # transform plus the spawn pose, distances to walls from the map.
+        self.declare_parameter('nav_metrics', False)
+        self.declare_parameter('map_yaml', '')
+        self.declare_parameter('spawn_x', -2.0)
+        self.declare_parameter('spawn_y', -0.5)
         p = lambda name: self.get_parameter(name).value  # noqa: E731
         self.p = p
 
@@ -79,6 +87,15 @@ class ExperimentNode(Node):
 
         self.create_subscription(String, '/ids/events', self.on_event, 100)
         self.windows = []  # feature windows, when recording
+        self.nav = None
+        if p('nav_metrics'):
+            grid = MapGrid.from_yaml(os.path.expanduser(p('map_yaml'))) if p('map_yaml') else None
+            self.nav = NavTracker(grid)
+            self.baseline_nav = NavTracker(grid)
+            self.nav_rows = []
+            self.nav_events = []
+            self.create_subscription(TFMessage, '/tf', self.on_tf, 100)
+            self.create_subscription(String, '/ids/nav_events', self.on_nav_event, 10)
         if p('record_features'):
             self.create_subscription(String, '/ids/features', self.on_features, 100)
         self.create_subscription(String, '/ids/attack_truth', self.on_truth, 10)
@@ -127,6 +144,27 @@ class ExperimentNode(Node):
         if self.phase_end is None and now is not None and self.reset_client.service_is_ready():
             self.phase_end = now + self.p('settle_s') + 5.0
             self.get_logger().info('Robot is up, warming up')
+
+    def on_tf(self, msg):
+        now = self.sim_now()
+        if now is None:
+            return
+        for tf in msg.transforms:
+            if tf.header.frame_id == 'odom' and tf.child_frame_id == 'base_footprint':
+                x = tf.transform.translation.x + self.p('spawn_x')
+                y = tf.transform.translation.y + self.p('spawn_y')
+                if self.phase == 'baseline' and now >= self.ignore_until:
+                    self.baseline_nav.add_pose(x, y)
+                elif self.phase == 'attack' and 'start' in self.truth:
+                    end = self.truth.get('end')
+                    if now >= self.truth['start'] and (
+                            end is None or now <= end + self.p('post_s')):
+                        self.nav.add_pose(x, y)
+
+    def on_nav_event(self, msg):
+        e = json.loads(msg.data)
+        e['phase'] = self.phase
+        self.nav_events.append(e)
 
     def on_truth(self, msg):
         t = json.loads(msg.data)
@@ -189,6 +227,8 @@ class ExperimentNode(Node):
 
     def start_attack(self, now):
         attack, i = self.trial
+        if self.nav is not None:
+            self.nav.reset()
         self.launches += 1
         self.run_id = f'trial{self.launches}'
         self.truth = {}
@@ -215,6 +255,19 @@ class ExperimentNode(Node):
         result = score_trial(attack, i, self.truth.get('start'), self.truth.get('end'),
                              self.events[self.events_before:], self.p('post_s'))
         self.results.append(result)
+        if self.nav is not None and result.start is not None:
+            stop = (result.end if result.end is not None else result.start) + self.p('post_s')
+            failed = sum(1 for e in self.nav_events if e['outcome'] in ('failed', 'timeout')
+                         and result.start <= e['t'] <= stop)
+            self.nav_rows.append({'attack': attack, 'trial': i,
+                                  'distance': self.nav.distance,
+                                  'min_clearance': self.nav.min_clearance,
+                                  'collided': self.nav.collided(),
+                                  'failed_goals': failed})
+            self.get_logger().info(
+                f'  drove {self.nav.distance:.2f} m during the attack, closest approach '
+                f'{self.nav.min_clearance:.2f} m' + (', COLLISION' if self.nav.collided() else '')
+                + (f', {failed} failed goal(s)' if failed else ''))
         if result.start is None:
             self.get_logger().error('  attack never started (check the injector)')
         elif self.p('record_features'):
@@ -274,11 +327,23 @@ class ExperimentNode(Node):
             self.write_features()
         summary = summarize(self.results, self.baseline_s, self.false_alarms,
                             self.real_time_factor)
+        if self.nav is not None:
+            summary += '\n\n' + self.nav_summary()
         with open(os.path.join(self.out_dir, 'summary.md'), 'w') as f:
             f.write(summary + '\n')
         self.get_logger().info('\n' + summary)
         self.get_logger().info(f'Results written to {self.out_dir}')
         raise SystemExit(0)
+
+    def nav_summary(self):
+        from robot_ids.experiment import summarize_nav
+        base = [e for e in self.nav_events if e['phase'] == 'baseline']
+        return summarize_nav(self.nav_rows, {
+            'reached': sum(1 for e in base if e['outcome'] == 'reached'),
+            'failed': sum(1 for e in base if e['outcome'] in ('failed', 'timeout')),
+            'distance': self.baseline_nav.distance,
+            'min_clearance': self.baseline_nav.min_clearance,
+        })
 
     def write_features(self):
         rows = label_windows(self.windows, self.results, self.p('duration_s'))

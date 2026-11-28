@@ -61,7 +61,7 @@ def test_ros_modules_import():
 
     import pytest
     pytest.importorskip('rclpy')
-    for name in ('driver_node', 'experiment_node', 'event_logger_node'):
+    for name in ('driver_node', 'experiment_node', 'event_logger_node', 'patrol_node'):
         importlib.import_module(f'robot_ids.{name}')
 
 

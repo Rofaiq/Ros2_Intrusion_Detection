@@ -210,6 +210,39 @@ Both models fired on every trial. What this shows:
 * The features were designed knowing what the attacks do, so these results
   are optimistic for a truly novel attack.
 
+## Navigation under attack (Nav2)
+
+Detection rates say how fast an attack is noticed, not what it costs. Here
+Nav2 patrols a loop of six waypoints through the TurtleBot3 world, like a
+delivery robot, while the attacks run. Nav2's final velocity command goes to
+`cmd_vel_in`, so the safety gate sits between Nav2 and the wheels exactly as
+it does for teleop. When the alarm is raised the patrol node cancels its goal;
+when the alarm is cleared it re-arms the gate and resumes.
+
+The damage is measured from ground truth the attacker cannot touch: the
+`odom` → `base_footprint` transform that Gazebo publishes on `/tf`, placed on
+the Nav2 map. For every trial the runner records the distance driven while
+the attack ran, the closest approach to a wall or pillar (gap between the
+robot's edge and the nearest occupied map cell; under 3 cm counts as a
+collision), and how many Nav2 goals failed.
+
+Needs Nav2 (Humble, Gazebo Classic):
+
+```bash
+sudo apt install ros-humble-navigation2 ros-humble-nav2-bringup
+
+# Watch Nav2 drive through the gate (two terminals)
+ros2 launch robot_ids nav.launch.py rviz:=true
+ros2 run robot_ids patrol
+
+# The comparison: same attacks, monitor on, then off
+ros2 launch robot_ids experiment.launch.py nav:=true graph_checks:=false
+ros2 launch robot_ids experiment.launch.py nav:=true detectors:=none
+```
+
+`summary.md` then ends with a navigation table per attack. Results will be
+added here once both runs are done.
+
 ## Limitations
 
 Detection is not prevention. An attacker publishing directly on `/cmd_vel`
@@ -224,7 +257,7 @@ the roadmap below.
 - [x] Publish measured results here
 - [x] Record labelled datasets and train an MLP / autoencoder detector
 - [ ] Longer attack-free baselines, rules and learned models combined, more attacks (re-stamped replay)
-- [ ] Autonomous navigation with Nav2 during attacks
+- [ ] Autonomous navigation with Nav2 during attacks (code done, results pending)
 - [ ] SROS2 access control, and a comparison of detection vs. prevention
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for details.

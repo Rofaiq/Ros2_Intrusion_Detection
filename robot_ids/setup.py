@@ -30,6 +30,7 @@ setup(
             'driver = robot_ids.driver_node:main',
             'experiment = robot_ids.experiment_node:main',
             'train_detector = robot_ids.train:main',
+            'patrol = robot_ids.patrol_node:main',
         ],
     },
 )
